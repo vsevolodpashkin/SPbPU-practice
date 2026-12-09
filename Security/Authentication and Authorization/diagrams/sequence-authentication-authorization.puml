@@ -1,0 +1,128 @@
+@startuml
+title Sequence: аутентификация и авторизация в микросервисной архитектуре
+
+skinparam shadowing false
+skinparam sequence {
+  ArrowColor #37474F
+  LifeLineBorderColor #37474F
+  LifeLineBackgroundColor #ECEFF1
+  ParticipantBorderColor #37474F
+  ParticipantBackgroundColor #ECEFF1
+  ActorBorderColor #37474F
+  ActorBackgroundColor #ECEFF1
+  DatabaseBorderColor #37474F
+  DatabaseBackgroundColor #ECEFF1
+  GroupBorderColor #37474F
+}
+
+actor       "Клиент\n(browser / mobile / backend)" as Client
+boundary    "Бизнес-сервис\n(например, сервис заказов)" as Biz
+control     "Сервис аутентификации\n(auth service)" as Auth
+control     "Сервис ролевой модели\n(Active Directory / LDAP)" as Role
+database    "Хранилище пользователей\n(хэши паролей)" as UserStore
+database    "Хранилище refresh-токенов\n(только SHA-256 хэши)" as TokenStore
+
+== 1. Аутентификация: получение токена ==
+
+Client -> Auth: POST /auth/login\n{username, password}
+activate Auth
+
+Auth -> UserStore: SELECT password_hash, is_active\nWHERE username = ?
+activate UserStore
+UserStore --> Auth: argon2id-хэш
+deactivate UserStore
+
+alt пользователь не найден или пароль неверен
+    Auth -> Auth: verify(dummy_hash) — постоянное время ответа
+    Auth -> Auth: audit: login_failed
+    Auth --> Client: 401 invalid_credentials
+else учётные данные верны
+    Auth -> Role: группы и роли пользователя\n(LDAP bind + group lookup)
+    activate Role
+    Role --> Auth: {admin, users:read, ...}
+    deactivate Role
+
+    Auth -> Auth: access JWT (HS256)\nsub, jti, iss, aud, exp = 15 мин
+    Auth -> TokenStore: refresh token (SHA-256 хэш), family_id
+    activate TokenStore
+    TokenStore --> Auth: ok
+    deactivate TokenStore
+
+    Auth -> Auth: audit: login_success
+    Auth --> Client: 200 {access_token, refresh_token}
+end
+deactivate Auth
+
+note over Auth
+  Пароль наружу не выходит: наружу отдаётся только токен.
+  Неизвестный пользователь и неверный пароль дают
+  одинаковый ответ 401 и одинаковое время ответа.
+end note
+
+== 2. Авторизация: доступ к бизнес-операции ==
+
+Client -> Biz: POST /orders\nAuthorization: Bearer <access_token>
+activate Biz
+
+Biz -> Auth: проверка подписи и claims\n(HS256, exp, iss, aud, jti)
+activate Auth
+Auth --> Biz: claims (sub, jti)
+deactivate Auth
+
+Biz -> Role: актуальные роли и разрешения пользователя
+activate Role
+Role --> Biz: {roles, permissions}
+deactivate Role
+
+alt прав недостаточно (deny by default)
+    Biz -> Biz: audit: access_denied
+    Biz --> Client: 403 forbidden
+else права есть
+    Biz -> Biz: проверка права на конкретный объект\n(владелец или роль)
+    Biz --> Client: 200 {order}
+end
+deactivate Biz
+
+note over Biz, Role
+  Роль проверяется на сервере, а не в клиенте.
+  Права читаются из источника прав в момент запроса,
+  поэтому отзыв роли действует немедленно.
+end note
+
+== 3. Обновление, повторное использование и отзыв токенов ==
+
+Client -> Auth: POST /auth/refresh {refresh_token}
+activate Auth
+
+Auth -> TokenStore: поиск по SHA-256 хэшу токена
+activate TokenStore
+TokenStore --> Auth: {family_id, revoked, reused}
+deactivate TokenStore
+
+alt токен уже использован (reuse)
+    Auth -> TokenStore: отзыв всего семейства токенов
+    Auth -> Auth: audit: refresh_token_reuse
+    Auth --> Client: 401 invalid_refresh_token
+else токен валиден
+    Auth -> TokenStore: ротация — сохранить новый refresh,\nстарый пометить revoked
+    Auth --> Client: 200 {новый access_token, новый refresh_token}
+end
+
+Client -> Auth: POST /auth/logout {refresh_token}
+Auth -> TokenStore: revoked = 1 для семейства
+Auth --> Client: 204
+deactivate Auth
+
+legend right
+  |= Код |= Значение |
+  | 401 | не аутентифицирован: нет или невалидный токен |
+  | 403 | аутентифицирован, но недостаточно прав |
+  | 429 | временная блокировка при подборе пароля |
+end legend
+
+note over Client, TokenStore
+  Весь обмен выполняется внутри TLS: пароль, Basic-заголовок
+  и токены не должны передаваться по открытому каналу.
+end note
+
+@enduml

@@ -1,0 +1,126 @@
+@startuml
+title Sequence: кэширование данных по схеме cache-aside
+
+skinparam shadowing false
+skinparam sequence {
+  ArrowColor #37474F
+  LifeLineBorderColor #37474F
+  LifeLineBackgroundColor #ECEFF1
+  ParticipantBorderColor #37474F
+  ParticipantBackgroundColor #ECEFF1
+  ActorBorderColor #37474F
+  ActorBackgroundColor #ECEFF1
+  DatabaseBorderColor #37474F
+  DatabaseBackgroundColor #ECEFF1
+}
+
+actor    "Клиент" as Client
+boundary "Бизнес-сервис" as Service
+control  "Кэш\n(in-memory / Redis)" as Cache
+database "База данных\n(источник истины)" as DB
+
+== 1. Первый запрос: промах и заполнение кэша ==
+
+Client -> Service: GET /products/42
+activate Service
+
+Service -> Cache: GET product:42
+activate Cache
+Cache --> Service: промах (miss)
+deactivate Cache
+
+Service -> DB: SELECT * FROM products WHERE id = 42
+activate DB
+DB --> Service: строка товара
+deactivate DB
+
+Service -> Cache: SET product:42 = {...} EX 300
+activate Cache
+Cache --> Service: записано
+deactivate Cache
+
+Service --> Client: 200 (данные из БД, кэш заполнен)
+deactivate Service
+
+note over Cache
+  Холодный кэш: первый запрос после старта
+  или после инвалидации всегда идёт в БД.
+  Запись живёт TTL секунд, потом считается протухшей.
+end note
+
+== 2. Повторный запрос: попадание в кэш ==
+
+Client -> Service: GET /products/42
+activate Service
+
+Service -> Cache: GET product:42
+activate Cache
+Cache --> Service: значение (TTL ещё не истёк)
+deactivate Cache
+
+Service --> Client: 200 (из кэша, без обращения к БД)
+deactivate Service
+
+note over Service
+  Горячий кэш: источник истины не трогаем,
+  latency запроса падает до стоимости чтения из кэша.
+end note
+
+== 3. Инвалидация: протухание данных ==
+
+Client -> Service: GET /products/42
+activate Service
+
+Service -> Cache: GET product:42
+activate Cache
+
+alt запись протухла или удалена
+    Cache --> Service: промах (miss)
+    deactivate Cache
+    Service -> DB: SELECT * FROM products WHERE id = 42
+    activate DB
+    DB --> Service: свежая строка товара
+    deactivate DB
+    Service -> Cache: SET product:42 = {...} EX 300
+    activate Cache
+    Cache --> Service: записано
+    deactivate Cache
+    Service --> Client: 200 (свежие данные из БД)
+else запись ещё актуальна
+    Cache --> Service: значение
+    deactivate Cache
+    Service --> Client: 200 (из кэша)
+end
+deactivate Service
+
+== 4. Запись данных: инвалидация кэша ==
+
+Client -> Service: PUT /products/42
+activate Service
+
+Service -> DB: UPDATE products SET ... WHERE id = 42
+activate DB
+DB --> Service: OK
+deactivate DB
+
+Service -> Cache: DEL product:42
+activate Cache
+Cache --> Service: удалено
+deactivate Cache
+
+Service --> Client: 200
+deactivate Service
+
+legend right
+  |= Код |= Значение |
+  | промах | записи в кэше нет, идём в БД |
+  | попадание | запись есть и TTL не истёк, БД не трогаем |
+  | протухание | TTL истёк, запись удаляется и читается заново |
+end legend
+
+note over Client, DB
+  Кэш ускоряет чтение, но не является источником истины:
+  после записи в БД запись в кэше удаляется или инвалидируется.
+end note
+
+@enduml

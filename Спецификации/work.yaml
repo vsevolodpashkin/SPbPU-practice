@@ -1,0 +1,458 @@
+openapi: 3.0.1
+info:
+  title: API сервиса
+  description: Абстрактный пример
+  version: '1.0'
+  contact:
+    name: Vsevolod Pashkin
+    email: vsevolodpashkin@gmail.com
+paths:
+  /application/create:
+    post:
+      summary: Создание заявки
+      operationId: post-tasks-application-create
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateApplicationResponse'
+        '400':
+          description: Bad Request
+        '500':
+          description: Something goes wrong
+      deprecated: false
+      description: Метод для создания заявки в БД  
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApplicationRequest'
+          application/xml:
+            schema:
+              type: object
+              properties: {}
+      tags:
+        -  tasks
+    parameters: []
+  /application/check:
+    parameters: []
+    get:
+      summary: Проверка активных заявок
+      operationId: get-tasks-application-check
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckApplicationResponse'
+        '400':
+          description: Bad Request
+        '500':
+          description: Internal Server Error
+      description: Метод для проверки заявок в БД  
+      parameters:
+        - schema:
+            type: string
+          in: query
+          name: client_id
+          description: id клиента
+      tags:
+        -  tasks
+  /application/{application_id}:
+    parameters:
+      - schema:
+          type: string
+        name: application_id
+        in: path
+        required: true
+    get:
+      summary: Получение заявки
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationResponse'
+        '400':
+          description: Bad Request
+        '500':
+          description: Internal Server Error
+      operationId: get-tasks-application-application_id
+      description: Метод для получения заявки
+      tags:
+        -  tasks
+    delete:
+      summary: Удаление заявки
+      operationId: delete-tasks-application-application_id
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Bad Request
+        '500':
+          description: Internal Server Error
+      description: Метод для удаления заявки
+      tags:
+        -  tasks
+  /application/{application_id}/lock:
+    parameters:
+      - schema:
+          type: string
+        name: application_id
+        in: path
+        required: true
+        description: ID заявки
+    post:
+      summary: Заблокировать заявку
+      operationId: post-tasks-application-application_id-lock
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Bad Request
+        '500':
+          description: Internal Server Error
+      description: Метод для блокирования работы с заявкой
+      tags:
+        -  tasks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                processID:
+                  type: string
+                  description: ID процесса Camunda
+              required:
+                - processID
+  /application/{application_id}/unlock:
+    parameters:
+      - schema:
+          type: string
+        name: application_id
+        in: path
+        required: true
+        description: ID заявки
+    post:
+      summary: Разблокировать заявку
+      operationId: post-tasks-application-application_id-unlock
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Bad Request
+        '500':
+          description: Internal Server Error
+      description: Метод для разблокирования работы с заявкой
+      tags:
+        -  tasks
+  /application/{application_id}/status:
+    parameters:
+      - schema:
+          type: string
+        name: application_id
+        in: path
+        required: true
+        description: ID заявки
+    get:
+      summary: Получение статуса заявки
+      operationId: get-tasks-application-application_id-status
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - CREATED
+                      - SCORING
+                      - SCORED
+                      - READY
+                      - SIGNING
+                      - SIGNED
+                      - DONE
+                      - DECLINED
+                      - CLIENT_CANCELLED
+                    description: Статус заявки
+                  error:
+                    $ref: '#/components/schemas/Error'
+                required:
+                  - status
+              examples: {}
+        '400':
+          description: Bad Request
+        '500':
+          description: Internal Server Error
+      description: Метод для получения статуса заявки
+      tags:
+        -  tasks
+    patch:
+      summary: Обновить статус заявки
+      operationId: patch-tasks-application-application_id-status
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Bad Request
+        '500':
+          description: Internal Server Error
+      description: Метод для обновления статуса заявки
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - CREATED
+                    - SCORING
+                    - SCORED
+                    - READY
+                    - SIGNING
+                    - SIGNED
+                    - DONE
+                    - DECLINED
+                    - CLIENT_CANCELLED
+                  description: Статус заявки
+              required:
+                - status
+      tags:
+        -  tasks
+components:
+  schemas:
+    Client:
+      title: Client
+      type: object
+      description: Клиент
+      properties:
+        client_id:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        patronymic:
+          type: string
+        gender:
+          type: string
+        birthDate:
+          type: string
+        currentPassport:
+          $ref: '#/components/schemas/CurrentPassport'
+        previuosPassport:
+          type: array
+          items:
+            $ref: '#/components/schemas/PreviousPassport'
+        registrationAddress:
+          $ref: '#/components/schemas/RegistrationAddress'
+        livingAddress:
+          $ref: '#/components/schemas/LivingAddress'
+        contacts:
+          $ref: '#/components/schemas/Contacts'
+        loan:
+          type: array
+          items:
+            $ref: '#/components/schemas/Loan'
+      required:
+        - clientId
+        - firstName
+        - lastName
+        - patronymic
+        - gender
+        - birthDate
+        - currentPassport
+        - previuosPassport
+        - registrationAddress
+        - livingAddress
+        - contacts
+        - loan
+    Loan:
+      title: Loan
+      type: object
+      description: Договор
+      properties:
+        number:
+          type: string
+          description: Номер договора
+        amountOriginal:
+          type: string
+          description: Первоначальная сумма кредита
+        amountCurrent:
+          type: string
+          description: Остаток задолженности
+        interestRate:
+          type: string
+          description: Ставка по кредиту
+        monthlyInstalment:
+          type: string
+          description: Ежемесячный платеж
+        loanSystem:
+          type: string
+          description: Система ведения договора
+        taskType:
+          type: string
+          description: Тип услуги
+        date:
+          type: string
+          description: Дата подключения
+        banktasks:
+          $ref: '#/components/schemas'
+        commericaltasks:
+          $ref: '#/components/schemas'
+        loanGracePeriod:
+          $ref: '#/components/schemas'
+    CurrentPassport:
+      title: CurrentPassport
+      type: object
+      properties:
+        passport_number:
+          type: string
+        issueDate:
+          type: string
+        organizationCode:
+          type: string
+        issuer:
+          type: string
+        birthPlace:
+          type: string
+    PreviousPassport:
+      title: PreviousPassport
+      type: object
+      properties:
+        passport_number:
+          type: string
+        previousFirstName:
+          type: string
+        previousLastName:
+          type: string
+        previousPatronymic:
+          type: string
+    RegistrationAddress:
+      title: RegistrationAddress
+      type: object
+      properties:
+        type:
+          type: string
+        address:
+          type: string
+    LivingAddress:
+      title: LivingAddress
+      type: object
+      properties:
+        address:
+          type: string
+    Contacts:
+      title: Contacts
+      type: object
+      properties:
+        phone:
+          type: string
+        email:
+          type: string
+    CreateApplicationRequest:
+      title: CreateApplicationRequest
+      type: object
+      x-examples:
+        example:
+          clientId: 1-11111
+      properties:
+        clientId:
+          type: string
+          description: Идентификатор клиента
+        login:
+          type: string
+          description: Логин сотрудника.
+      required:
+        - clientId
+      description: Запрос на создание заявки.
+    CreateApplicationResponse:
+      title: CreateApplicationResponse
+      type: object
+      x-examples:
+        example:
+          application_id: 111-111-111-111
+      properties:
+        application_id:
+          type: string
+          description: ID заявки
+        error:
+          $ref: '#/components/schemas/Error'
+    ApplicationResponse:
+      title: ApplicationResponse
+      type: object
+      description: Заявка на подключение
+      properties:
+        application_id:
+          type: string
+        clientId:
+          type: string
+        client:
+          $ref: '#/components/schemas/Client'
+        status:
+          type: string
+        created:
+          type: string
+        updated:
+          type: string
+        error:
+          $ref: '#/components/schemas/Error'
+      required:
+        - application_id
+        - clientId
+        - status
+        - created
+        - updated
+    CheckApplicationResponse:
+      title: CheckApplicationResponse
+      type: object
+      description: Ответ на проверку активной заявку
+      properties:
+        application_id:
+          type: string
+          description: ID заявки
+        status:
+          type: string
+          description: Статус заявки
+        error:
+          $ref: '#/components/schemas/Error'
+    Error:
+      title: Error
+      type: object
+      properties:
+        errorCode:
+          type: string
+          description: Код ошибки
+        errorMessage:
+          type: string
+          description: Текст ошибки
+      description: Ошибка
+  examples: {}
+tags:
+  - name:  tasks
